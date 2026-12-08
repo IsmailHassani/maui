@@ -580,29 +580,34 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			ScrollToAdapterPosition(position, args.IsAnimated, args.ScrollToPosition, args.ScrollToPosition, isItem);
+		}
+
+		void ScrollToAdapterPosition(int position, bool animate, ScrollToPosition animatePosition, ScrollToPosition jumpPosition, bool isTarget)
+		{
 			// A scroll the app requests is judged by where it lands: the anchor doesn't scroll it back to the end.
 			var request = _scrollRequests;
-			if (isItem)
+			if (isTarget)
 			{
 				request = ++_scrollRequests;
-				_scrollAnchor?.ScrollRequested(args.IsAnimated);
+				_scrollAnchor?.ScrollRequested(animate);
 			}
 
-			if (args.IsAnimated)
+			if (animate)
 			{
 				_animatingRequestedScroll = true;
 
 				// A jump an earlier request made scrolls in the next layout. RecyclerView's smooth scroller takes its first step
 				// before that layout, and stops if it finds the item in place: the jump would then take the view away from it. So
 				// the scroll starts once the view is laid out, as an animated ScrollToStart or ScrollToEnd does.
-				if (isItem && (ScrollHelper.IsJumpPending || _scrollAnchor?.IsJumpPending == true))
+				if (isTarget && (ScrollHelper.IsJumpPending || _scrollAnchor?.IsJumpPending == true))
 				{
-					ScrollHelper.AnimateScrollOnceLaidOut(() => AnimateScrollToItem(position, args.ScrollToPosition));
+					ScrollHelper.AnimateScrollOnceLaidOut(() => AnimateScrollToTarget(position, animatePosition));
 				}
 				else
 				{
-					ScrollHelper.AnimateScrollToPosition(position, args.ScrollToPosition);
-					if (isItem)
+					ScrollHelper.AnimateScrollToPosition(position, animatePosition);
+					if (isTarget)
 					{
 						_scrollAnchor?.RequestedScrollStarted();
 					}
@@ -619,15 +624,37 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 				}
 
-				ScrollHelper.JumpScrollToPosition(position, args.ScrollToPosition);
+				ScrollHelper.JumpScrollToPosition(position, jumpPosition);
 			}
 		}
 
-		// The animated scroll to an item that a ScrollTo starts once the view is laid out.
-		void AnimateScrollToItem(int position, ScrollToPosition scrollToPosition)
+		void AnimateScrollToTarget(int position, ScrollToPosition scrollToPosition)
 		{
 			ScrollHelper.AnimateScrollToPosition(position, scrollToPosition);
 			_scrollAnchor?.RequestedScrollStarted();
+		}
+
+		internal bool TryScrollToGroupHeader(int? groupIndex, object group, bool animate)
+		{
+			if (!IsAttachedToWindow || !IsLaidOut ||
+				ItemsViewAdapter is null || ItemsViewAdapter.ItemsSource is not ObservableGroupedSource source ||
+				GetAdapter() != ItemsViewAdapter)
+				return false;
+
+			int position = source.GetGroupHeaderPosition(groupIndex, group);
+			if (position < 0)
+				return false;
+
+			(GetSnapManager()?.GetCurrentSnapHelper() as SingleSnapHelper)?.ResetCurrentTargetPosition();
+
+			// The smooth scroller uses physical edges; the immediate path uses the layout's logical start.
+			bool horizontalRtl = animate && GetLayoutManager()?.CanScrollHorizontally() == true &&
+				LayoutDirection == global::Android.Views.LayoutDirection.Rtl;
+			ScrollToAdapterPosition(position, animate, horizontalRtl
+				? Microsoft.Maui.Controls.ScrollToPosition.End
+				: Microsoft.Maui.Controls.ScrollToPosition.Start, Microsoft.Maui.Controls.ScrollToPosition.Start, isTarget: true);
+
+			return true;
 		}
 
 		protected virtual LayoutManager SelectLayoutManager(IItemsLayout layoutSpecification)
