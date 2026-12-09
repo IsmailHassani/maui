@@ -5,7 +5,6 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
@@ -28,30 +27,12 @@ namespace Microsoft.Maui.Controls
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	[TypeConverter(typeof(ShellSectionTypeConverter))]
 	[DebuggerTypeProxy(typeof(ShellSectionDebugView))]
-#if IOS || MACCATALYST
-	[ShellSectionHandler]
-#elif ANDROID || WINDOWS || TIZEN
-	[ElementHandler(typeof(Handlers.ShellSectionHandler))]
-#endif
 	public partial class ShellSection : ShellGroupItem, IShellSectionController, IPropertyPropagationController, IVisualTreeElement, IStackNavigation
 	{
-#if IOS || MACCATALYST
-		/// <summary>
-		/// Declares the Apple ShellSectionHandler only when the <c>UseiOSShellHandler</c> feature switch is enabled. Otherwise the
-		/// compatibility Shell renderer manages sections itself, and the handler is trimmed.
-		/// </summary>
-		internal sealed class ShellSectionHandlerAttribute : ElementHandlerAttribute
-		{
-			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
-			public override Type GetHandlerType() =>
-				RuntimeFeature.IsiOSShellHandlerEnabled ? typeof(Handlers.ShellSectionHandler) : null;
-		}
-#endif
-
 		#region PropertyKeys
 
 		static readonly BindablePropertyKey ItemsPropertyKey =
-			BindableProperty<ShellContentCollection>.CreateReadOnlyCompatible(nameof(Items), typeof(ShellSection), null,
+			BindableProperty.CreateReadOnly(nameof(Items), typeof(ShellContentCollection), typeof(ShellSection), null,
 				defaultValueCreator: bo => new ShellContentCollection() { Inner = new ElementCollection<ShellContent>(((ShellSection)bo).DeclaredChildren) });
 
 		#endregion PropertyKeys
@@ -225,7 +206,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="CurrentItem"/>.</summary>
 		public static readonly BindableProperty CurrentItemProperty =
-			BindableProperty<ShellContent>.CreateCompatible(nameof(CurrentItem), typeof(ShellSection), null, BindingMode.TwoWay,
+			BindableProperty.Create(nameof(CurrentItem), typeof(ShellContent), typeof(ShellSection), null, BindingMode.TwoWay,
 				propertyChanged: OnCurrentItemChanged);
 
 		/// <summary>Bindable property for <see cref="Items"/>.</summary>
@@ -270,8 +251,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ShellContent CurrentItem
 		{
-			get { return GetValue((BindableProperty<ShellContent>)CurrentItemProperty); }
-			set { SetValue((BindableProperty<ShellContent>)CurrentItemProperty, value); }
+			get { return (ShellContent)GetValue(CurrentItemProperty); }
+			set { SetValue(CurrentItemProperty, value); }
 		}
 
 		/// <summary>
@@ -349,7 +330,7 @@ namespace Microsoft.Maui.Controls
 			return (ShellSection)(ShellContent)page;
 		}
 
-		async Task PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping)
+		async Task PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping, bool reconcileMoreStack, (Page Page, bool Created)[] preparedPages)
 		{
 			string route = "";
 			List<Page> navStack = null;
@@ -387,6 +368,10 @@ namespace Microsoft.Maui.Controls
 					{
 						bool isLast = i == globalRoutes.Count - 1;
 						int navIndex = i + 1;
+						// Earlier inserts may have shifted the retained destination past its expected index.
+						if (reconcileMoreStack && isLast && pagesToInsert.Count == 0)
+							RemoveExcessPathsBeforeRoute(_navStack, globalRoutes[i], i, navIndex);
+
 						// Routes match so don't do anything
 						if (navIndex < _navStack.Count && Routing.GetRoute(_navStack[navIndex]) == globalRoutes[i])
 						{
@@ -397,7 +382,9 @@ namespace Microsoft.Maui.Controls
 							continue;
 						}
 
-						var page = GetOrCreateFromRoute(globalRoutes[i], resolvedRoutes?.Count > i ? resolvedRoutes[i] : null, queryData, services, i == globalRoutes.Count - 1, false);
+						var page = preparedPages != null && preparedPages[i].Created
+							? preparedPages[i].Page
+							: GetOrCreateFromRoute(globalRoutes[i], resolvedRoutes?.Count > i ? resolvedRoutes[i] : null, queryData, services, isLast, false);
 						if (IsModal(page))
 						{
 							await PushModalAsync(page, IsNavigationAnimated(page));
@@ -445,7 +432,8 @@ namespace Microsoft.Maui.Controls
 							// if the routes do match and this is the last in the loop
 							// pop everything after this route
 							popCount = i + 2;
-							ShellNavigationManager.ApplyQueryAttributes(navPage, queryData, isLast, isRelativePopping);
+							if (preparedPages == null || preparedPages[i].Created || !ReferenceEquals(preparedPages[i].Page, navPage))
+								ShellNavigationManager.ApplyQueryAttributes(navPage, queryData, isLast, isRelativePopping);
 
 							// Update ResolvedRoute for reused template pages
 							if (resolvedRoutes?.Count > i && Routing.IsTemplateRoute(route))
@@ -520,23 +508,29 @@ namespace Microsoft.Maui.Controls
 				// //route/page1/page2 => //route/page2
 				// Let's just remove page1 instead of pop, pop, add
 				for (int i = 0; i < globalRoutes.Count; i++)
-				{
-					int foundMatchAt = -1;
-					for (int j = 1; j < _navStack.Count; j++)
-					{
-						if (Routing.GetRoute(_navStack[j]) == globalRoutes[i])
-						{
-							foundMatchAt = j;
-							break;
-						}
-					}
+					RemoveExcessPathsBeforeRoute(_navStack, globalRoutes[i], i);
+			}
+		}
 
-					// If we found a matching route then let's remove all the middle pages
-					for (int j = foundMatchAt - 1; j >= (i + 1); j--)
+		void RemoveExcessPathsBeforeRoute(List<Page> stack, string route, int routeIndex, int startIndex = 1, List<Page> removedPages = null)
+		{
+			for (int j = startIndex; j < stack.Count; j++)
+			{
+				if (Routing.GetRoute(stack[j]) != route)
+					continue;
+
+				for (int k = j - 1; k > routeIndex; k--)
+				{
+					if (ReferenceEquals(stack, _navStack))
+						OnRemovePage(stack[k]);
+					else
 					{
-						OnRemovePage(_navStack[j]);
+						removedPages?.Add(stack[k]);
+						stack.RemoveAt(k);
 					}
 				}
+
+				break;
 			}
 		}
 
@@ -562,7 +556,183 @@ namespace Microsoft.Maui.Controls
 			return content;
 		}
 
-		internal async Task GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping)
+		internal Page CreateGlobalRoutePage(ShellNavigationRequest request, int index, ShellRouteParameters queryData, IServiceProvider services) =>
+			GetOrCreateFromRoute(request.Request.GlobalRoutes[index],
+				request.Request.ResolvedGlobalRoutes is { } resolved && index < resolved.Count ? resolved[index] : null,
+				queryData, services, index == request.Request.GlobalRoutes.Count - 1, false);
+
+		internal bool TryPruneMoreTabStackForRouteExtension(List<string> routes)
+		{
+			var sourceStack = _navStack;
+			var projectedStack = new List<Page>(sourceStack);
+			var removedPages = new List<Page>();
+			for (int i = 0; i < routes.Count; i++)
+				RemoveExcessPathsBeforeRoute(projectedStack, routes[i], i, removedPages: removedPages);
+
+			// Only commit pruning here when the remaining stack is a complete prefix
+			// and the next route can be created without any other middle edits.
+			if (removedPages.Count == 0 || projectedStack.Count > routes.Count)
+				return false;
+
+			for (int i = 1; i < projectedStack.Count; i++)
+				if (Routing.GetRoute(projectedStack[i]) != routes[i - 1])
+					return false;
+
+			var expectedStack = new List<Page>(sourceStack);
+			foreach (var page in removedPages)
+			{
+				expectedStack.Remove(page);
+				OnRemovePage(page);
+				if (!ReferenceEquals(sourceStack, _navStack) ||
+					!sourceStack.SequenceEqual(expectedStack, ReferenceEqualityComparer.Instance) ||
+					Navigation.ModalStack.Count != 0)
+					return false;
+			}
+
+			return true;
+		}
+
+		internal (Page Page, bool Created)[] PrepareRetainedMoreTabRouteQueries(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, (Page Page, bool Created)[] prepared = null)
+		{
+			var routes = request.Request.GlobalRoutes;
+			var resolved = request.Request.ResolvedGlobalRoutes;
+			var sourceStack = _navStack;
+			var stack = sourceStack;
+			Page[] snapshot = null;
+			bool pruningPending = false;
+			for (int i = 0; i < routes.Count && i + 1 < stack.Count; i++)
+			{
+				int navIndex = i + 1;
+				bool isLast = i == routes.Count - 1;
+				if (Routing.GetRoute(stack[navIndex]) != routes[i] && ReferenceEquals(stack, _navStack))
+				{
+					if (Navigation.ModalStack.Count != 0 || !ContainsRetainedRoute(i, navIndex))
+						break;
+
+					// Mirror page retention without touching the inactive native stack.
+					snapshot ??= sourceStack.ToArray();
+					stack = new List<Page>(_navStack);
+					for (int j = i; j < routes.Count; j++)
+						RemoveExcessPathsBeforeRoute(stack, routes[j], j);
+					pruningPending = stack.Count != snapshot.Length;
+				}
+
+				if (isLast && !ReferenceEquals(stack, _navStack))
+					RemoveExcessPathsBeforeRoute(stack, routes[i], i, navIndex);
+
+				var page = stack[navIndex];
+				if (Routing.GetRoute(page) != routes[i])
+				{
+					if (isLast || !ContainsRetainedRoute(i + 1, navIndex))
+						break;
+
+					if (pruningPending)
+					{
+						// Deliver new-page queries after the same middle removals as normal replacement.
+						var expectedAfterRemoval = new List<Page>(snapshot);
+						for (int j = snapshot.Length - 2; j > 0; j--)
+						{
+							if (stack.Contains(snapshot[j]))
+								continue;
+
+							expectedAfterRemoval.RemoveAt(j);
+							OnRemovePage(snapshot[j]);
+							if (!ReferenceEquals(sourceStack, _navStack) ||
+								!sourceStack.SequenceEqual(expectedAfterRemoval, ReferenceEqualityComparer.Instance) ||
+								Navigation.ModalStack.Count != 0)
+								return prepared;
+						}
+						snapshot = sourceStack.ToArray();
+						pruningPending = false;
+					}
+
+					page = prepared != null && prepared[i].Created
+						? prepared[i].Page
+						: GetOrCreateFromRoute(routes[i], resolved?.Count > i ? resolved[i] : null, queryData, services, false, false);
+					(prepared ??= new (Page, bool)[routes.Count])[i] = (page, true);
+					if (IsModal(page) || SourceStackChanged())
+						break;
+
+					stack.Insert(navIndex, page);
+				}
+			}
+
+			// Retained callbacks must see the real replacement stack. If a native push
+			// is needed, let GoToAsync deliver them after the tab is selected and built.
+			if (stack.Count != routes.Count + 1 || !ReferenceEquals(stack[^1], sourceStack[^1]) ||
+				Navigation.ModalStack.Count != 0 || (snapshot != null && SourceStackChanged()))
+				return prepared;
+
+			for (int i = 0; i < routes.Count; i++)
+				if (Routing.GetRoute(stack[i + 1]) != routes[i])
+					return prepared;
+
+			snapshot ??= sourceStack.ToArray();
+			if (!ReferenceEquals(stack, sourceStack))
+			{
+				// The iOS handlers route middle edits to the stack that owns the affected controllers.
+				for (int i = stack.Count - 2; i > 0; i--)
+				{
+					if (!ReferenceEquals(sourceStack, _navStack) || !sourceStack.Contains(stack[i + 1]))
+						return prepared;
+
+					if (!sourceStack.Contains(stack[i]))
+						Navigation.InsertPageBefore(stack[i], stack[i + 1]);
+				}
+
+				for (int i = snapshot.Length - 2; i > 0; i--)
+				{
+					if (!ReferenceEquals(sourceStack, _navStack) || !ReferenceEquals(sourceStack[^1], stack[^1]))
+						return prepared;
+
+					if (!stack.Contains(snapshot[i]))
+						OnRemovePage(snapshot[i]);
+				}
+			}
+
+			IReadOnlyList<Page> expectedStack = ReferenceEquals(stack, sourceStack) ? snapshot : stack;
+			for (int i = 0; i < routes.Count; i++)
+			{
+				if (!ReferenceEquals(sourceStack, _navStack) ||
+					!sourceStack.SequenceEqual(expectedStack, ReferenceEqualityComparer.Instance) ||
+					Navigation.ModalStack.Count != 0)
+					break;
+
+				var page = expectedStack[i + 1];
+				if (prepared != null && ReferenceEquals(prepared[i].Page, page))
+					continue;
+
+				ApplyRetainedQuery(page, i);
+			}
+			return prepared;
+
+			void ApplyRetainedQuery(Page page, int index)
+			{
+				if (resolved?.Count > index && Routing.IsTemplateRoute(routes[index]))
+					Routing.SetResolvedRoute(page, resolved[index]);
+				ShellNavigationManager.ApplyQueryAttributes(page, queryData, index == routes.Count - 1, false);
+				(prepared ??= new (Page, bool)[routes.Count])[index] = (page, false);
+			}
+
+			bool SourceStackChanged() =>
+				!ReferenceEquals(sourceStack, _navStack) ||
+				!sourceStack.SequenceEqual(snapshot, ReferenceEqualityComparer.Instance);
+
+			bool ContainsRetainedRoute(int firstRoute, int startIndex)
+			{
+				for (int i = startIndex; i < stack.Count; i++)
+				{
+					var route = Routing.GetRoute(stack[i]);
+					for (int j = firstRoute; j < routes.Count; j++)
+						if (route == routes[j])
+							return true;
+				}
+
+				return false;
+			}
+		}
+
+		internal async Task GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping, bool reconcileMoreStack = false, (Page Page, bool Created)[] preparedPages = null)
 		{
 			List<string> globalRoutes = request.Request.GlobalRoutes;
 			List<string> resolvedRoutes = request.Request.ResolvedGlobalRoutes;
@@ -576,7 +746,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping);
+			await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping, reconcileMoreStack, preparedPages);
 
 			List<Page> modalPageStacks = new List<Page>();
 			List<Page> nonModalPageStacks = new List<Page>();
@@ -597,7 +767,9 @@ namespace Microsoft.Maui.Controls
 			for (int i = whereToStartNavigation; !isRelativePopping && i < globalRoutes.Count; i++)
 			{
 				bool isLast = i == globalRoutes.Count - 1;
-				var content = GetOrCreateFromRoute(globalRoutes[i], resolvedRoutes?.Count > i ? resolvedRoutes[i] : null, queryData, services, isLast, false);
+				var content = preparedPages != null && preparedPages[i].Created
+					? preparedPages[i].Page
+					: GetOrCreateFromRoute(globalRoutes[i], resolvedRoutes?.Count > i ? resolvedRoutes[i] : null, queryData, services, isLast, false);
 				if (content == null)
 				{
 					break;
@@ -682,7 +854,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		bool IsModal(BindableObject bo)
+		internal static bool IsModal(BindableObject bo)
 		{
 			return (Shell.GetPresentationMode(bo) & PresentationMode.Modal) == PresentationMode.Modal;
 		}
@@ -798,24 +970,7 @@ namespace Microsoft.Maui.Controls
 
 		void InvokeNavigationRequest(NavigationRequestedEventArgs args)
 		{
-			// A GoToAsync transition is tied to its own request (it flows with it); staged here, where the request and
-			// the page it moves are both known, it reaches a platform that applies the navigation later too.
-			var kind = args.RequestType switch
-			{
-				NavigationRequestType.Push => Animations.NavigationTransitionKind.Push,
-				NavigationRequestType.Pop or NavigationRequestType.PopToRoot => Animations.NavigationTransitionKind.Pop,
-				_ => (Animations.NavigationTransitionKind?)null,
-			};
-			var staged = kind is { } navigationKind ? Animations.PageTransitionResolver.StageShellOverride(Shell, args.Page, navigationKind) : null;
-
 			_navigationRequested?.Invoke(this, args);
-
-			if (staged is not null)
-			{
-				Task navigation = args.Task;
-				navigation ??= _handlerBasedNavigationCompletionSource?.Task;
-				Animations.PageTransitionResolver.ClearPendingWhenDone(args.Page, staged, navigation);
-			}
 		}
 
 		protected virtual void OnInsertPageBefore(Page page, Page before)
@@ -1067,6 +1222,51 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 			}
+		}
+
+		int _rootPageAppearanceDeferrals;
+		List<Page> _deferredStackPageAppearances;
+
+		internal bool IsRootPageAppearanceDeferred => _rootPageAppearanceDeferrals > 0;
+
+		internal bool IsStackPageAppearanceDeferred(Page page) => IndexOfDeferredStackPage(page) >= 0;
+
+		int IndexOfDeferredStackPage(Page page)
+		{
+			var pages = _deferredStackPageAppearances;
+			if (pages != null)
+			{
+				for (int i = 0; i < pages.Count; i++)
+					if (ReferenceEquals(pages[i], page))
+						return i;
+			}
+			return -1;
+		}
+
+		internal IDisposable DeferMoreTabPageAppearance()
+		{
+			var previousStackPage = _navStack.Count > 1 ? _navStack[_navStack.Count - 1] : null;
+			if (previousStackPage != null)
+				(_deferredStackPageAppearances ??= new()).Add(previousStackPage);
+
+			_rootPageAppearanceDeferrals++;
+			return new ActionDisposable(() =>
+			{
+				_rootPageAppearanceDeferrals--;
+				if (previousStackPage != null)
+				{
+					_deferredStackPageAppearances.RemoveAt(IndexOfDeferredStackPage(previousStackPage));
+					if (_deferredStackPageAppearances.Count == 0)
+						_deferredStackPageAppearances = null;
+				}
+
+				// Replay appearance when the route reuses the visible page or leaves it in place.
+				if (IsVisibleSection && Navigation.ModalStack.Count == 0 &&
+					(_navStack.Count == 1 ? !IsRootPageAppearanceDeferred :
+						ReferenceEquals(_navStack[_navStack.Count - 1], previousStackPage) &&
+						!IsStackPageAppearanceDeferred(previousStackPage)))
+					PresentedPageAppearing();
+			});
 		}
 
 		void PresentedPageAppearing()
