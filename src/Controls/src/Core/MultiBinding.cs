@@ -131,8 +131,7 @@ namespace Microsoft.Maui.Controls
 					_applying = true;
 					if (!BindingExpressionHelper.TryConvert(ref value, _targetProperty, _targetProperty.ReturnType, true))
 					{
-						if (RuntimeFeature.EnableMauiDiagnostics)
-							BindingDiagnostics.SendBindingFailure(this, null, targetObject, _targetProperty, "MultiBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
+						BindingDiagnostics.SendBindingFailure(this, null, targetObject, _targetProperty, "MultiBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
 						return;
 					}
 					// ManualValueSetter specificity ensures TwoWay bindings continue updating after ConvertBack.
@@ -205,8 +204,7 @@ namespace Microsoft.Maui.Controls
 
 			if (ReferenceEquals(_targetProperty, BindableObject.BindingContextProperty))
 			{
-				// When bound to BindingContextProperty, the context passed in is the target's own BindingContext
-				// (i.e. the result of this binding); the inherited context is stored in Context instead (#10792).
+				// For a BindingContext target, prefer the inherited input over a possibly resolved context (#10792).
 				// The target value is computed right below, so don't let each child binding update it on its own.
 				// This is restricted to BindingContext: for other targets, child updates must keep flowing so that
 				// a value previously written at ManualValueSetter specificity gets replaced by the new context's one.
@@ -235,8 +233,7 @@ namespace Microsoft.Maui.Controls
 				_applying = true;
 				if (!BindingExpressionHelper.TryConvert(ref value, _targetProperty, _targetProperty.ReturnType, true))
 				{
-					if (RuntimeFeature.EnableMauiDiagnostics)
-						BindingDiagnostics.SendBindingFailure(this, context, targetObject, _targetProperty, "MultiBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
+					BindingDiagnostics.SendBindingFailure(this, context, targetObject, _targetProperty, "MultiBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
 					return;
 				}
 				targetObject.SetValueCore(_targetProperty, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
