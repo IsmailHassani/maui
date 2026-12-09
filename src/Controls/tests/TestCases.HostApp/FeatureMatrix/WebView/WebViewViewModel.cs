@@ -17,6 +17,7 @@ public class WebViewViewModel : INotifyPropertyChanged
 	private Shadow _shadow = null;
 	private string _navigatingStatus;
 	private string _navigatedStatus;
+	private bool _isReloadPending;
 	private string _processTerminatedStatus;
 	private string _jsEvaluationResult;
 	private bool _isEventStatusLabelVisible = false;
@@ -223,7 +224,12 @@ public class WebViewViewModel : INotifyPropertyChanged
 	}
 	private void OnReload()
 	{
-		WebViewReference?.Reload();
+		if (WebViewReference is { } webView)
+		{
+			_isReloadPending = true;
+			NavigatedStatus = "Reloading...";
+			webView.Reload();
+		}
 	}
 	private async void OnEvaluateJavaScript()
 	{
@@ -361,7 +367,9 @@ public class WebViewViewModel : INotifyPropertyChanged
 	}
 	public void OnNavigated(object sender, WebNavigatedEventArgs e)
 	{
-		NavigatedStatus = $"Navigated: {e.Result}";
+		var operation = _isReloadPending ? "Reloaded" : "Navigated";
+		_isReloadPending = false;
+		NavigatedStatus = $"{operation}: {e.Result}";
 		if (WebViewReference != null)
 		{
 			CanGoBack = WebViewReference.CanGoBack;

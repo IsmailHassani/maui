@@ -60,7 +60,6 @@ public class WebViewFeatureTests : _GalleryUITest
 		Assert.That(App.FindElement(CanGoForwardLabel).GetText(), Is.EqualTo("False"));
 	}
 
-#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS // Issue Link: https://github.com/dotnet/maui/issues/30381
 	[Test, Order(2)]
 	[Category(UITestCategories.WebView)]
 	public void WebView_VerifyCanGoBackForward()
@@ -86,7 +85,6 @@ public class WebViewFeatureTests : _GalleryUITest
 		App.WaitForElement(CanGoForwardLabel, timeout: TimeSpan.FromSeconds(5));
 		Assert.That(App.FindElement(CanGoForwardLabel).GetText(), Is.EqualTo("True"));
 	}
-#endif
 
 	[Test, Order(3)]
 	[Category(UITestCategories.WebView)]
@@ -228,13 +226,9 @@ public class WebViewFeatureTests : _GalleryUITest
 		App.WaitForElement(GithubUrlButton);
 		App.Tap(GithubUrlButton);
 		TapApplyAndWaitForMainPage();
-		App.WaitForElement("ReloadButton");
-		App.Tap("ReloadButton");
-		var navigatedText = App.FindElement(NavigatedStatusLabel).GetText();
-		Assert.That(navigatedText, Is.EqualTo("Navigated: Success"));
+		VerifyReloadSucceeds();
 	}
 
-#if TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST // Issue Link: https://github.com/dotnet/maui/issues/30515
 	[Test]
 	[Category(UITestCategories.WebView)]
 	public void WebView_VerifyReloadFunctionalityForHtmlWebViewSource()
@@ -244,12 +238,28 @@ public class WebViewFeatureTests : _GalleryUITest
 		App.WaitForElement(HtmlSourceButton);
 		App.Tap(HtmlSourceButton);
 		TapApplyAndWaitForMainPage();
-		App.WaitForElement("ReloadButton");
-		App.Tap("ReloadButton");
-		var navigatedText = App.FindElement(NavigatedStatusLabel).GetText();
-		Assert.That(navigatedText, Is.EqualTo("Navigated: Success"));
+		VerifyReloadSucceeds();
 	}
-#endif
+
+	void VerifyReloadSucceeds()
+	{
+		App.WaitForElement("ReloadButton");
+		Assert.That(WaitForNavigationResult("Navigated"), Is.EqualTo("Navigated: Success"));
+		App.Tap("ReloadButton");
+		Assert.That(WaitForNavigationResult("Reloaded"), Is.EqualTo("Reloaded: Success"));
+	}
+
+	string? WaitForNavigationResult(string eventName)
+	{
+		string? result = null;
+		App.WaitForElement(() =>
+		{
+			var element = App.FindElement(NavigatedStatusLabel);
+			result = element?.GetText();
+			return result?.StartsWith($"{eventName}: ", StringComparison.Ordinal) == true ? element : null;
+		}, timeoutMessage: $"Timed out waiting for the WebView '{eventName}' result.");
+		return result;
+	}
 
 	[Test]
 	[Category(UITestCategories.WebView)]
