@@ -1,12 +1,12 @@
 #nullable disable
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using Microsoft.Maui.Controls.Internals;
-using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Layouts;
 
 namespace Microsoft.Maui.Controls
@@ -63,11 +63,11 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="ItemsSource"/>.</summary>
 		public static readonly BindableProperty ItemsSourceProperty = BindableProperty<IEnumerable>.CreateCompatible(nameof(ItemsSource), typeof(IndicatorView), null, propertyChanged: (bindable, oldValue, newValue)
-			=> ((IndicatorView)bindable).ResetItemsSource());
+			=> ((IndicatorView)bindable).ResetItemsSource(oldValue));
 
 		static readonly BindableProperty IndicatorLayoutProperty = BindableProperty<IBindableLayout>.CreateCompatible(nameof(IndicatorLayout), typeof(IndicatorView), null, propertyChanged: TemplateUtilities.OnContentChanged);
 
-		WeakNotifyCollectionChangedProxy _collectionChangedProxy;
+		readonly WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
 		readonly NotifyCollectionChangedEventHandler _collectionChangedEventHandler;
 
 		/// <summary>
@@ -250,50 +250,31 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void ResetItemsSource()
+		void ResetItemsSource(IEnumerable oldItemsSource)
 		{
-			if (_collectionChangedProxy is not null)
-			{
+			if (oldItemsSource is INotifyCollectionChanged)
 				_collectionChangedProxy.Unsubscribe();
-				UntrackWeakEventProxy(_collectionChangedProxy);
-				_collectionChangedProxy = null;
-			}
 
 			if (ItemsSource is INotifyCollectionChanged collection)
 			{
-				_collectionChangedProxy = new();
 				TrackWeakEventProxy(_collectionChangedProxy);
 				_collectionChangedProxy.Subscribe(collection, _collectionChangedEventHandler);
 			}
 
-			UpdateCount(ItemsSource);
+			OnCollectionChanged(ItemsSource, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 
 			InvalidateMeasureInternal(Internals.InvalidationTrigger.MeasureChanged);
 		}
 
 		void OnCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
-			// Some wrappers forward the publisher's CollectionChanged event without replacing
-			// its sender. The per-source proxy prevents a detached invocation from reaching
-			// this handler after the source has been replaced.
-			UpdateCount((sender as IEnumerable) ?? ItemsSource);
-		}
-
-		void UpdateCount(IEnumerable source)
-		{
-			if (source is ICollection collection)
+			if (sender is ICollection collection)
 			{
 				Count = collection.Count;
 				return;
 			}
-			if (source is IReadOnlyCollection<object> readOnlyCollection)
-			{
-				Count = readOnlyCollection.Count;
-				return;
-			}
-			// Earlier subscribers can change the source again before this notification reaches us.
 			var count = 0;
-			var enumerator = source?.GetEnumerator();
+			var enumerator = (sender as IEnumerable)?.GetEnumerator();
 			while (enumerator?.MoveNext() ?? false)
 			{
 				count++;

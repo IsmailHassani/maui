@@ -12,14 +12,7 @@ namespace Microsoft.Maui.Controls
 		static readonly ColumnDefinitionCollection DefaultColumnDefinitions = new(new ColumnDefinition { Width = GridLength.Star });
 		static readonly RowDefinitionCollection DefaultRowDefinitions = new(new RowDefinition { Height = GridLength.Star });
 
-		// Only non-BindableObject children store their attached values here, so create it on first use.
-		Dictionary<IView, GridInfo> _viewInfo;
-
-		GridInfo GetViewInfo(IView view)
-		{
-			ArgumentNullException.ThrowIfNull(view, "key");
-			return _viewInfo is not null ? _viewInfo[view] : throw new KeyNotFoundException();
-		}
+		readonly Dictionary<IView, GridInfo> _viewInfo = new();
 
 		/// <summary>Bindable property for <see cref="ColumnDefinitions"/>.</summary>
 		public static readonly BindableProperty ColumnDefinitionsProperty = BindableProperty<ColumnDefinitionCollection>.CreateCompatible(nameof(ColumnDefinitions),
@@ -184,7 +177,7 @@ namespace Microsoft.Maui.Controls
 			return view switch
 			{
 				BindableObject bo => bo.GetValue((BindableProperty<int>)ColumnProperty),
-				_ => GetViewInfo(view).Col,
+				_ => _viewInfo[view].Col,
 			};
 		}
 
@@ -199,7 +192,7 @@ namespace Microsoft.Maui.Controls
 			return view switch
 			{
 				BindableObject bo => bo.GetValue((BindableProperty<int>)ColumnSpanProperty),
-				_ => GetViewInfo(view).ColSpan,
+				_ => _viewInfo[view].ColSpan,
 			};
 		}
 
@@ -214,7 +207,7 @@ namespace Microsoft.Maui.Controls
 			return view switch
 			{
 				BindableObject bo => bo.GetValue((BindableProperty<int>)RowProperty),
-				_ => GetViewInfo(view).Row,
+				_ => _viewInfo[view].Row,
 			};
 		}
 
@@ -229,7 +222,7 @@ namespace Microsoft.Maui.Controls
 			return view switch
 			{
 				BindableObject bo => bo.GetValue((BindableProperty<int>)RowSpanProperty),
-				_ => GetViewInfo(view).RowSpan,
+				_ => _viewInfo[view].RowSpan,
 			};
 		}
 
@@ -268,7 +261,7 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<int>)RowProperty, row);
 					break;
 				default:
-					GetViewInfo(view).Row = row;
+					_viewInfo[view].Row = row;
 					InvalidateMeasure();
 					break;
 			}
@@ -289,7 +282,7 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<int>)RowSpanProperty, span);
 					break;
 				default:
-					GetViewInfo(view).RowSpan = span;
+					_viewInfo[view].RowSpan = span;
 					InvalidateMeasure();
 					break;
 			}
@@ -310,7 +303,7 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<int>)ColumnProperty, col);
 					break;
 				default:
-					GetViewInfo(view).Col = col;
+					_viewInfo[view].Col = col;
 					InvalidateMeasure();
 					break;
 			}
@@ -331,7 +324,7 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<int>)ColumnSpanProperty, span);
 					break;
 				default:
-					GetViewInfo(view).ColSpan = span;
+					_viewInfo[view].ColSpan = span;
 					InvalidateMeasure();
 					break;
 			}
@@ -341,7 +334,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (view is not BindableObject)
 			{
-				(_viewInfo ??= new())[view] = new GridInfo();
+				_viewInfo[view] = new GridInfo();
 			}
 
 			base.OnAdd(index, view);
@@ -349,13 +342,13 @@ namespace Microsoft.Maui.Controls
 
 		protected override void OnClear()
 		{
-			_viewInfo?.Clear();
+			_viewInfo.Clear();
 			base.OnClear();
 		}
 
 		protected override void OnRemove(int index, IView view)
 		{
-			_viewInfo?.Remove(view);
+			_viewInfo.Remove(view);
 			base.OnRemove(index, view);
 		}
 
@@ -363,7 +356,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (view is not BindableObject)
 			{
-				(_viewInfo ??= new())[view] = new GridInfo();
+				_viewInfo[view] = new GridInfo();
 			}
 
 			base.OnInsert(index, view);
@@ -371,11 +364,11 @@ namespace Microsoft.Maui.Controls
 
 		protected override void OnUpdate(int index, IView view, IView oldView)
 		{
-			_viewInfo?.Remove(oldView);
+			_viewInfo.Remove(oldView);
 
 			if (view is not BindableObject)
 			{
-				(_viewInfo ??= new())[view] = new GridInfo();
+				_viewInfo[view] = new GridInfo();
 			}
 
 			base.OnUpdate(index, view, oldView);

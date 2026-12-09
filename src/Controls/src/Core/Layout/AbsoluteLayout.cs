@@ -18,14 +18,7 @@ namespace Microsoft.Maui.Controls
 	///	</remarks>
 	public class AbsoluteLayout : Layout, IAbsoluteLayout
 	{
-		// Only non-BindableObject children store their attached values here, so create it on first use.
-		Dictionary<IView, AbsoluteLayoutInfo> _viewInfo;
-
-		AbsoluteLayoutInfo GetViewInfo(IView view)
-		{
-			ArgumentNullException.ThrowIfNull(view, "key");
-			return _viewInfo is not null ? _viewInfo[view] : throw new KeyNotFoundException();
-		}
+		readonly Dictionary<IView, AbsoluteLayoutInfo> _viewInfo = new();
 
 		protected override ILayoutManager CreateLayoutManager()
 		{
@@ -112,7 +105,7 @@ namespace Microsoft.Maui.Controls
 			return view switch
 			{
 				BindableObject bo => bo.GetValue((BindableProperty<AbsoluteLayoutFlags>)LayoutFlagsProperty),
-				_ => GetViewInfo(view).LayoutFlags,
+				_ => _viewInfo[view].LayoutFlags,
 			};
 		}
 
@@ -126,7 +119,7 @@ namespace Microsoft.Maui.Controls
 			return view switch
 			{
 				BindableObject bo => bo.GetValue((BindableProperty<Rect>)LayoutBoundsProperty),
-				_ => GetViewInfo(view).LayoutBounds,
+				_ => _viewInfo[view].LayoutBounds,
 			};
 		}
 
@@ -143,7 +136,7 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<AbsoluteLayoutFlags>)LayoutFlagsProperty, flags);
 					break;
 				default:
-					GetViewInfo(view).LayoutFlags = flags;
+					_viewInfo[view].LayoutFlags = flags;
 					break;
 			}
 		}
@@ -161,7 +154,7 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<Rect>)LayoutBoundsProperty, bounds);
 					break;
 				default:
-					GetViewInfo(view).LayoutBounds = bounds;
+					_viewInfo[view].LayoutBounds = bounds;
 					break;
 			}
 		}
@@ -170,7 +163,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (view is not BindableObject)
 			{
-				(_viewInfo ??= new())[view] = new AbsoluteLayoutInfo();
+				_viewInfo[view] = new AbsoluteLayoutInfo();
 			}
 
 			base.OnAdd(index, view);
@@ -178,13 +171,13 @@ namespace Microsoft.Maui.Controls
 
 		protected override void OnClear()
 		{
-			_viewInfo?.Clear();
+			_viewInfo.Clear();
 			base.OnClear();
 		}
 
 		protected override void OnRemove(int index, IView view)
 		{
-			_viewInfo?.Remove(view);
+			_viewInfo.Remove(view);
 			base.OnRemove(index, view);
 		}
 
@@ -192,7 +185,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (view is not BindableObject)
 			{
-				(_viewInfo ??= new())[view] = new AbsoluteLayoutInfo();
+				_viewInfo[view] = new AbsoluteLayoutInfo();
 			}
 
 			base.OnInsert(index, view);
@@ -200,11 +193,11 @@ namespace Microsoft.Maui.Controls
 
 		protected override void OnUpdate(int index, IView view, IView oldView)
 		{
-			_viewInfo?.Remove(oldView);
+			_viewInfo.Remove(oldView);
 
 			if (view is not BindableObject)
 			{
-				(_viewInfo ??= new())[view] = new AbsoluteLayoutInfo();
+				_viewInfo[view] = new AbsoluteLayoutInfo();
 			}
 
 			base.OnUpdate(index, view, oldView);

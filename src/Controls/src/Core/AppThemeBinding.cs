@@ -92,7 +92,7 @@ namespace Microsoft.Maui.Controls
 			// attached to an Application when the value was first computed.
 			_appliedTheme = AppTheme.Unspecified;
 			if (_targetElement is not null)
-				_targetElement.AddResourceScopeChangedListener(_resourcesChangedHandler ??= OnTargetResourcesChanged);
+				((IElementDefinition)_targetElement).AddResourcesChangedListener(_resourcesChangedHandler ??= OnTargetResourcesChanged);
 		}
 
 		void Unsubscribe()

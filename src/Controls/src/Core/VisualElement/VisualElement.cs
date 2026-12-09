@@ -365,7 +365,7 @@ namespace Microsoft.Maui.Controls
 				_backgroundProxy.Subscribe(background, _backgroundChanged);
 
 				OnParentResourcesChanged(this.GetMergedResources());
-				AddResourceScopeChangedListener(background.OnParentResourcesChanged);
+				((IElementDefinition)this).AddResourcesChangedListener(background.OnParentResourcesChanged);
 			}
 		}
 

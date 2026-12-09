@@ -158,7 +158,7 @@ namespace Microsoft.Maui.Controls
 				_strokeProxy.Subscribe(stroke, _strokeChanged);
 
 				OnParentResourcesChanged(this.GetMergedResources());
-				AddResourceScopeChangedListener(stroke.OnParentResourcesChanged);
+				((IElementDefinition)this).AddResourcesChangedListener(stroke.OnParentResourcesChanged);
 			}
 		}
 
