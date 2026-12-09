@@ -84,3 +84,4 @@ static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.I
 override Microsoft.Maui.Platform.MauiMaterialButton.OnFocusChanged(bool gainFocus, Android.Views.FocusSearchDirection direction, Android.Graphics.Rect? previouslyFocusedRect) -> void
 override Microsoft.Maui.Platform.MauiShapeableImageView.OnFocusChanged(bool gainFocus, Android.Views.FocusSearchDirection direction, Android.Graphics.Rect? previouslyFocusedRect) -> void
 override Microsoft.Maui.Platform.ContentViewGroup.SetLayerType(Android.Views.LayerType layerType, Android.Graphics.Paint? paint) -> void
+override Microsoft.Maui.MauiAppCompatActivity.DispatchKeyEvent(Android.Views.KeyEvent? e) -> bool
